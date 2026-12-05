@@ -1,7 +1,7 @@
 <script lang="ts">
   import { browser } from '$app/environment';
   import { onDestroy, onMount } from 'svelte';
-  import { AudioLines, Code, FileText, FolderOpen, MessageSquare, Mic, Play, RefreshCw, SlidersHorizontal, Square, Trash2, User, Users, Video } from '@lucide/svelte';
+  import { AudioLines, Code, Download, FileText, FolderOpen, MessageSquare, Mic, Play, RefreshCw, SlidersHorizontal, Square, Trash2, User, Users, Video } from '@lucide/svelte';
   import { browserDecodeToWav, concatenateAudioBlobs } from '$lib/audio';
   import {
     base64AudioBlob,
@@ -3269,12 +3269,15 @@
               {@const choice = slot.choice}
               {@const available = Boolean(choice && packageIsAvailable(selected, choice, loadedModels, packageSizes))}
               {@const resident = Boolean(choice && packageIsResident(selected, choice, loadedModels))}
+              {@const downloadable = Boolean(choice?.load_target && server?.ui_management && !available)}
               <button class:resident class:selected-package={Boolean(choice &&
                   packageIsSelected(selected, choice))}
-                disabled={running || loadingModel || !choice || (!available && (!server?.ui_management || choice.load_target_error !== undefined))}
+                aria-pressed={Boolean(choice && packageIsSelected(selected, choice))}
+                disabled={running || loadingModel || (!available && !downloadable)}
                 title={choice?.load_target_error || tr(resident ? 'studio.unloadPackage' : available ? 'studio.loadPackage' :
-                  'studio.selectDownloadPackage', { package: choice?.label || slot.label })}
+                  downloadable ? 'studio.selectDownloadPackage' : 'studio.packageNotDownloaded', { package: choice?.label || slot.label })}
                 on:click={() => choice && toggleStudioPackage(choice)}>
+                {#if downloadable}<Download size={13} aria-hidden="true" />{/if}
                 {choice?.label || slot.label}
               </button>
             {/each}

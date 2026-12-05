@@ -123,6 +123,13 @@ async function runManagedScenario(context) {
     return route.fulfill({ json });
   });
 
+  async function reloadModel() {
+    await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
+    // The prompt also disappears while the old model is being unloaded.
+    await page.waitForFunction(() => !document.querySelector('.reload-prompt') &&
+      document.querySelector('.studio-model-status')?.textContent?.trim() === 'Resident');
+  }
+
   await page.goto(baseUrl);
   await page.getByRole('button', { name: /^Text to speech/ }).click();
   await page.locator('#model').selectOption('m5-tts');
@@ -146,9 +153,7 @@ async function runManagedScenario(context) {
 
   // Changing again and clicking Reload model reloads with updated session_options
   await page.locator('#param-attention').selectOption('flash');
-  await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
-  await page.locator('.reload-prompt').waitFor({ state: 'hidden' });
-  await page.waitForFunction(() => document.querySelector('.studio-model-status')?.textContent?.trim() === 'Resident');
+  await reloadModel();
   assert.equal(unloads.at(-1), 'm5-tts');
   assert.equal(loads.at(-1).session_options['m5_tts.attention'], 'flash');
   console.log('PASS Reload model button unloads and reloads with updated session options');
@@ -172,15 +177,13 @@ async function runManagedScenario(context) {
   const nextVae = vaeOptions.find((value) => value !== currentVae);
   await page.locator('#param-vae_gguf').selectOption(nextVae);
   await page.locator('.reload-prompt').waitFor({ state: 'visible' });
-  await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
-  await page.locator('.reload-prompt').waitFor({ state: 'hidden' });
+  await reloadModel();
   assert.equal(loads.at(-1).id, 'yue2');
   assert.equal(loads.at(-1).session_options['yue2.vae_gguf'], nextVae);
   console.log('PASS changing weight setting in model panel prompts and reloads with new weight');
 
   await page.locator('#param-main_gguf').selectOption('yue2-3b-bf16.gguf');
-  await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
-  await page.locator('.reload-prompt').waitFor({ state: 'hidden' });
+  await reloadModel();
   const loadsBeforeNavigation = loads.length;
   const unloadsBeforeNavigation = unloads.length;
   await page.getByRole('button', { name: /^Text to speech/ }).click();
@@ -190,14 +193,12 @@ async function runManagedScenario(context) {
   assert.equal(loads.length, loadsBeforeNavigation);
   assert.equal(unloads.length, unloadsBeforeNavigation);
   await page.locator('#param-vae_gguf').selectOption(currentVae);
-  await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
-  await page.locator('.reload-prompt').waitFor({ state: 'hidden' });
+  await reloadModel();
   assert.equal(loads.at(-1).session_options['yue2.model_gguf'], 'yue2-3b-bf16.gguf');
   console.log('PASS workflow return restores resident YuE2 settings in controls and load requests');
 
   await page.locator('#param-main_gguf').selectOption('yue2-3b-q8_0.gguf');
-  await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
-  await page.locator('.reload-prompt').waitFor({ state: 'hidden' });
+  await reloadModel();
   const loadsBeforePackageChoice = loads.length;
   const unloadsBeforePackageChoice = unloads.length;
   await page.getByRole('button', { name: 'Models', exact: true }).click();
@@ -210,8 +211,7 @@ async function runManagedScenario(context) {
   assert.equal(loads.length, loadsBeforePackageChoice, 'Opening a package must not load it');
   assert.equal(unloads.length, unloadsBeforePackageChoice, 'Opening a package must not unload its resident model');
   await page.locator('.reload-prompt').waitFor({ state: 'visible' });
-  await page.locator('.reload-prompt button', { hasText: 'Reload model' }).click();
-  await page.locator('.reload-prompt').waitFor({ state: 'hidden' });
+  await reloadModel();
   assert.equal(loads.at(-1).session_options['yue2.model_gguf'], 'yue2-3b-q4_0.gguf');
   console.log('PASS explicit Q4 package selection overrides resident Q8 in controls and load requests');
 

@@ -7,11 +7,15 @@ const require = createRequire(process.env.UI_BROWSER_TOOLS
 const { chromium } = require('playwright');
 const tinyVoca = 'tiny_voca_orig';
 const kaleNano = 'kale_tts_1_nano_f32';
+const m5Q8 = 'm5_tts_50m_customvoice_q8_0';
+const m5F16 = 'm5_tts_50m_customvoice_f16';
 const packages = [
   { id: tinyVoca, family: 'tiny_voca' },
-  { id: kaleNano, family: 'kale_tts' }
+  { id: kaleNano, family: 'kale_tts' },
+  { id: m5Q8, family: 'm5_tts' },
+  { id: m5F16, family: 'm5_tts' }
 ].map(({ id, family }) => ({
-  id, installed: false, state: 'ok', size_bytes: 1024,
+  id, installed: id === m5F16, state: 'ok', size_bytes: 1024,
   load_target: { family, model_path: `/fixture/${id}.gguf`, load_options: {}, session_options: {} }
 }));
 const states = new Map();
@@ -139,6 +143,19 @@ try {
   assert.deepEqual(installs, [tinyVoca, tinyVoca]);
   assert.deepEqual(loads, ['tiny-voca', 'kale-tts-nano']);
   assert.deepEqual(speeches, ['tiny-voca', 'tiny-voca', 'kale-tts-nano']);
+
+  await select.selectOption('m5-tts');
+  const q8 = page.locator('.studio-package-buttons').getByRole('button', { name: 'GGUF Q8', exact: true });
+  await q8.click();
+  await page.waitForFunction(el => el.getAttribute('aria-pressed') === 'true', await q8.elementHandle());
+  assert.deepEqual(installs, [tinyVoca, tinyVoca]);
+  await page.getByRole('button', { name: 'Download and run' }).click();
+  await progress.waitFor();
+  assert.deepEqual(installs, [tinyVoca, tinyVoca, m5Q8]);
+  finish(m5Q8);
+  await status.getByText(/Complete in/).waitFor();
+  assert.equal(registered.get('m5-tts').path, `/fixture/${m5Q8}.gguf`);
+
   assert.deepEqual(errors, []);
   console.log('PASS Studio downloads, retries, joins active installs, and reuses model files.');
 } finally {
