@@ -78,11 +78,15 @@ export interface ModelInstallJob {
   finished_at_ms: number;
 }
 
-export async function installModelPackage(body: { id: string; overwrite?: boolean }): Promise<ModelInstallJob> {
+export async function installModelPackage(body: { id: string; overwrite?: boolean }, signal?: AbortSignal): Promise<ModelInstallJob> {
   return jsonRequest('/v1/ui/models/install', {
     method: 'POST',
     body: JSON.stringify(body)
-  });
+  }, signal);
+}
+
+export async function modelInstallStatus(id: string, signal: AbortSignal): Promise<ModelInstallJob> {
+  return jsonRequest(`/v1/ui/models/install-status?id=${encodeURIComponent(id)}`, {}, signal);
 }
 
 export async function stopModelInstall(id: string): Promise<ModelInstallJob> {

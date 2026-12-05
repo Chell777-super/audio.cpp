@@ -239,6 +239,10 @@ h1 { font-size: clamp(28px, 3vw, 40px); line-height: 1; letter-spacing: -.04em; 
 .studio-grid .task-chip { border-radius: 4px; }
 .studio-grid .runbar { position: sticky; bottom: 0; z-index: 2; margin-top: 20px; padding: 12px 0; border-top: 1px solid var(--line); background: var(--bg); }
 .studio-grid .run { background: var(--cyan); }
+.studio-grid .run.download-on-run { gap: 7px; justify-content: center; }
+.studio-grid .run.download-on-run svg { flex-shrink: 0; }
+.studio-download { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; color: var(--muted); }
+.studio-download progress { width: min(100%, 240px); accent-color: var(--cyan); }
 .studio-grid .audio-list article { border-radius: 8px; }
 .studio-grid .audio-list article > div { gap: 12px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .studio-grid .output pre { overflow: auto; max-height: 360px; }

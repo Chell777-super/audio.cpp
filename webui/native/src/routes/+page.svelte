@@ -14,6 +14,7 @@
     installModelPackage,
     loadModel,
     modelInstallJobs,
+    modelInstallStatus,
     modelPackageSizes,
     models,
     pathStatus,
@@ -98,6 +99,7 @@
   let loadingModel = false;
   let loraUploading = false;
   let running = false;
+  let downloadingPackageId = '';
   let streamOutput = false;
   let autoplay = false;
   let liveText = '';
@@ -570,6 +572,12 @@
   $: selectedLoadChoice = selected?.install_packages?.find(choice => choice.id === selectedPackageIds[selected.id]) ||
     selected?.install_packages?.[0];
   $: packageLoadReady = directModelPath || isConfiguredEntry(selected) || !selectedLoadChoice || Boolean(selectedLoadChoice.load_target);
+  $: canDownloadSelection = Boolean(server?.ui_management && !directModelPath &&
+    !isConfiguredEntry(selected) && selectedLoadChoice && !selectedLoadChoice.load_target_error);
+  $: selectedPackageSize = selectedLoadChoice ? packageSizes[selectedLoadChoice.id] : undefined;
+  $: downloadOnRun = canDownloadSelection && !isLoaded &&
+    (selectedPackageSize?.installed === false || installed === false);
+  $: downloadJob = downloadingPackageId ? installJobs[downloadingPackageId] : undefined;
   $: activeWorkflowSpec = workflowTabs.find((workflow) => workflow.id === activeWorkflow) || workflowTabs[0];
   $: workflowModels = activeCatalog
     .filter((entry) => workflowForEntry(entry) === activeWorkflow)
@@ -654,8 +662,6 @@
     !usesFixedChatPrompt && !replacesGenericControls.text;
   $: supportsLiveAsr = selected?.task === 'asr' &&
     ['voxtral_realtime', 'nemotron_asr', 'higgs_audio_stt', 'sense_asr', 'vibevoice_asr_streaming', 'confucius4_r2t2'].includes(selected?.family);
-  $: modelInventoryLoading = server === null ||
-    (Boolean(server.ui_management) && Object.keys(packageSizes).length === 0 && packageSizeState !== 'failed');
   $: selectableModelIds = new Set(activeCatalog.filter((entry) => {
     if (isConfiguredEntry(entry)) return true;
     if (loadedModels.some((model) => model.id === entry.id && model.loaded)) return true;
@@ -1076,9 +1082,13 @@
     refreshPackageSizes();
   }
 
-  function rememberPackageChoice(entry: CatalogEntry, choice: InstallPackageChoice) {
-    selectedPackageIds = { ...selectedPackageIds, [entry.id]: choice.id };
+  function savePackageChoice(entryId: string, packageId: string) {
+    selectedPackageIds = { ...selectedPackageIds, [entryId]: packageId };
     localStorage.setItem('audiocpp.ui.packageIds', JSON.stringify(selectedPackageIds));
+  }
+
+  function rememberPackageChoice(entry: CatalogEntry, choice: InstallPackageChoice) {
+    savePackageChoice(entry.id, choice.id);
     if (entry.id === selectedId) {
       directModelPath = false;
       modelPath = selectedModelPath(entry);
@@ -1098,9 +1108,7 @@
       const choices = entry.install_packages || [];
       if (!choices.length) continue;
       const current = choices.find((choice) => choice.id === nextIds[entry.id]);
-      const currentJob = current ? installJobs[current.id] : undefined;
-      const currentBusy = currentJob && ['queued', 'running', 'cancelling'].includes(currentJob.state);
-      if (currentBusy || (current && sizes[current.id]?.installed)) continue;
+      if (current) continue;
 
       const replacement = choices.find((choice) => sizes[choice.id]?.installed);
       if (replacement) {
@@ -1131,6 +1139,7 @@
     for (const entry of catalog) {
       const resident = residentModel(entry, models);
       if (!resident) continue;
+      if (entry.install_packages?.some(choice => choice.id === nextIds[entry.id])) continue;
       const current = selectedPackageChoice(entry);
       const choice = current && modelMatchesPackage(entry, resident, current) ? current
         : (entry.install_packages || []).find((candidate) => modelMatchesPackage(entry, resident, candidate));
@@ -1206,6 +1215,7 @@
 
   function clearUnavailableModelSelection(ignoreResident = false) {
     if (isConfiguredEntry(selected)) return false;
+    if (server?.ui_management && !directModelPath && selected.install_packages?.length) return false;
     if (!selectedId || (!ignoreResident && isLoaded) || installed !== false) return false;
     clearModelSelection();
     return true;
@@ -1450,23 +1460,31 @@
       installed = loadedModels.some((model) => model.id === selectedId);
       return;
     }
+    const id = selectedId;
+    const path = modelPath;
     installed = null;
     try {
-      installed = (await pathStatus(modelPath)).exists;
+      const result = await pathStatus(path);
+      if (selectedId === id && modelPath === path) installed = result.exists;
     } catch {
-      installed = null;
+      // Keep the path state unknown when inspection fails.
     }
   }
 
+  function studioEntrySelectable(entry: CatalogEntry, available = selectableModelIds, management = server?.ui_management) {
+    return available.has(entry.id) || Boolean(management && entry.install_packages?.length);
+  }
+
   function chooseModel(id: string, packageChoice?: InstallPackageChoice) {
+    if (running || loadingModel) return;
     historyError = '';
     if (!id) {
       clearModelSelection();
-      status = 'No model selected. Choose an installed model or download one from the Models tab.';
+      status = tr('studio.chooseModel');
       return;
     }
     const next = activeCatalog.find((entry) => entry.id === id);
-    if (!next || !entrySelectable(next)) return;
+    if (!next || !studioEntrySelectable(next)) return;
     selectedId = id;
     selected = next;
     directModelPath = false;
@@ -1484,6 +1502,7 @@
   }
 
   function chooseWorkflow(id: WorkflowId) {
+    if (running || loadingModel) return;
     const workflow = workflowTabs.find((entry) => entry.id === id);
     if (!workflow) return;
     activeWorkflow = id;
@@ -1492,21 +1511,21 @@
     const rememberedId = workflowSelections[id];
     const remembered = rememberedId
       ? activeCatalog.find((entry) => entry.id === rememberedId &&
-          workflowForEntry(entry) === id && entrySelectable(entry))
+          workflowForEntry(entry) === id && studioEntrySelectable(entry))
       : undefined;
     const next = remembered || activeCatalog.find((entry) =>
-      workflowForEntry(entry) === id && entrySelectable(entry));
+      workflowForEntry(entry) === id && entrySelectable(entry)) || activeCatalog.find((entry) =>
+      workflowForEntry(entry) === id && studioEntrySelectable(entry));
     if (next) {
       chooseModel(next.id);
       return;
     }
 
     clearModelSelection();
-    status = `No installed models are available for ${workflow.label}. Install one from the Models tab.`;
+    status = `No models are available for ${workflow.label}.`;
   }
 
-
-  async function doLoad(modeOverride?: string) {
+  async function doLoad(modeOverride?: string, signal?: AbortSignal) {
     if (modelPanelUploading) return;
     if (!selectedId) {
       status = 'Choose an installed model before loading.';
@@ -1528,16 +1547,21 @@
     status = `Loading ${selected.display_name}…`;
     log(status);
     try {
+      if (signal) await ensureStudioPackage(signal);
+      signal?.throwIfAborted();
       const target = await packageTargetFor(selected);
+      signal?.throwIfAborted();
       if (target) modelPath = target.model_path;
       const replaced = loadedModels.filter((model) => model.loaded &&
         (model.id !== selected.id || !catalogPathMatches(modelPath, model.path) ||
           !modelMatchesSelectedPackage(model, selected)));
       for (const model of replaced) {
+        signal?.throwIfAborted();
         log(`Unloading ${loadedModelName(model)} before loading ${selected.display_name}.`);
         await unloadModel(model.id);
       }
       if (replaced.length) await refresh();
+      signal?.throwIfAborted();
       await loadModel({
         id: selected.id,
         path: modelPath,
@@ -1546,7 +1570,7 @@
         mode: modeOverride || selected.mode || 'offline',
         load_options: mergedLoadOptions(selected),
         session_options: mergedSessionOptions(selected)
-      });
+      }, signal);
       await refresh();
       await refreshConfiguredVoices();
       status = tr('status.modelReady', { model: selected.display_name });
@@ -1601,7 +1625,7 @@
   }
 
   async function toggleStudioPackage(choice: InstallPackageChoice) {
-    if (loadingModel || !packageIsAvailable(selected, choice)) return;
+    if (loadingModel || running) return;
     if (packageIsResident(selected, choice)) {
       await doUnload();
       return;
@@ -1609,12 +1633,7 @@
 
     rememberPackageChoice(selected, choice);
     await inspectPath();
-    if (installed !== true) {
-      status = `${selected.display_name} ${choice.label} is not available at the expected path.`;
-      errorStatus = status;
-      return;
-    }
-    await doLoad();
+    if (!running && installed === true && packageIsAvailable(selected, choice)) await doLoad();
   }
 
   async function toggleSingleModel() {
@@ -1784,7 +1803,7 @@
 
   $: trimGenerationHistory($uiConfiguration.historyLimit);
 
-  async function ensureLoaded() {
+  async function ensureLoaded(signal?: AbortSignal) {
     if (isConfiguredEntry(selected)) {
       if (settingsReloadRequired) {
         throw new Error('The imported model settings require a reload through the server configuration.');
@@ -1799,7 +1818,7 @@
         await unloadModel(selectedId);
         await refresh();
       }
-      await doLoad();
+      await doLoad(undefined, signal);
       await refresh();
       if (!loadedModels.some((model) => model.id === selectedId && model.loaded &&
         modelMatchesSelectedPackage(model, selected))) {
@@ -1828,8 +1847,7 @@
     const previousLoadOptions = mergedLoadOptions(entry);
     chooseModel(entry.id);
     if (choice) {
-      selectedPackageIds = { ...selectedPackageIds, [entry.id]: choice.id };
-      localStorage.setItem('audiocpp.ui.packageIds', JSON.stringify(selectedPackageIds));
+      savePackageChoice(entry.id, choice.id);
     }
     modelPath = choice ? selectedModelPath(entry) : model.path;
     directModelPath = !choice;
@@ -2135,8 +2153,8 @@
   // ensureLoaded for a panel's request, in the mode given. After each wait
   // it stops once the request's entry is no longer selected, so that it
   // does not load the entry the user selected meanwhile.
-  async function ensurePanelLoaded(modelId: string, mode: string) {
-    if (isConfiguredEntry(selected)) return ensureLoaded();
+  async function ensurePanelLoaded(modelId: string, mode: string, signal?: AbortSignal) {
+    if (isConfiguredEntry(selected)) return ensureLoaded(signal);
     const stillSelected = () => {
       if (selectedId !== modelId) throw new Error('The model changed while it loaded; press Run again.');
     };
@@ -2146,7 +2164,7 @@
         await refresh();
         stillSelected();
       }
-      await doLoad(mode);
+      await doLoad(mode, signal);
       await refresh();
       stillSelected();
       settingsReloadRequired = false;
@@ -2173,7 +2191,7 @@
       signal,
       setStatus: (text) => { status = text; },
       warning: (text) => new StatusWarning(text),
-      ensureLoaded: (mode) => ensurePanelLoaded(modelId, mode)
+      ensureLoaded: (mode) => ensurePanelLoaded(modelId, mode, signal)
     });
     clearOutput();
     if (outcome.audio) outputAudio = [{ id: 'reply', url: URL.createObjectURL(outcome.audio), blob: outcome.audio }];
@@ -2317,17 +2335,19 @@
   async function run() {
     if (running || loadingModel || rewritingCaption || modelPanelUploading || restoringHistory) return;
     if (!selectedId) {
-      status = 'Choose an installed model before running a request.';
+      status = tr('run.chooseModel');
       warningStatus = status;
       errorStatus = '';
       return;
     }
-    if (!isLoaded && installed === false) {
-      status = `${selected.display_name} is not downloaded. Install a model package from the Models tab first.`;
+    if (!isLoaded && installed === false && !canDownloadSelection) {
+      status = selectedLoadChoice?.load_target_error || tr('run.installModel');
       warningStatus = status;
       errorStatus = '';
       return;
     }
+    running = true;
+    aborter = new AbortController();
     const streaming = useStreamOutput;
     const autoPlayOutput = !usesPanelRequest && selected.task !== 'asr' && autoplay;
     ++playbackGeneration;
@@ -2345,11 +2365,6 @@
       try { void playback.begin().catch(error => { playbackWarning = String(error); }); }
       catch (error) { playbackWarning = String(error); }
     }
-    if (!usesPanelRequest && $uiConfiguration.autoSave && $autoSaveDirectory.permission === 'prompt') {
-      await ensureAutoSavePermissionOnUserGesture();
-    }
-    running = true;
-    aborter = new AbortController();
     const started = performance.now();
     generationElapsedSeconds = 0;
     generationTimer = window.setInterval(() => {
@@ -2368,6 +2383,10 @@
     log(status);
     const liveAvatarDrivingAudio = selected.family === 'liveavatar' ? sourceFile : null;
     try {
+      if (!usesPanelRequest && $uiConfiguration.autoSave && $autoSaveDirectory.permission === 'prompt') {
+        await ensureAutoSavePermissionOnUserGesture();
+      }
+      aborter.signal.throwIfAborted();
       const resolvedSeed = resolveRequestSeed(seed);
       if (usesPanelRequest) {
         await runPanelRequest(resolvedSeed, started, aborter.signal);
@@ -2383,19 +2402,25 @@
       if (lyricsRequired && !lyrics.trim()) {
         throw new StatusWarning(`${selected.display_name_en || selected.display_name} requires lyrics.`);
       }
+      if (['tts', 'clon', 'vdes'].includes(selected.task) && !text.trim()) {
+        throw new StatusWarning('Enter text to generate.');
+      }
+      if (needsSource && !sourceFile) {
+        throw new StatusWarning(selected.task === 'asr' ? 'Choose an audio file.' : 'Choose a source audio file.');
+      }
       if (selected.family === 'liveavatar') {
-        if (!sourceFile) throw new StatusWarning('LiveAvatar requires driving audio.');
         if (!String(advancedValues.reference_image_path || '').trim()) {
           throw new StatusWarning('LiveAvatar requires a reference image.');
         }
       }
       if (streaming) {
-        await ensurePanelLoaded(selectedId, 'streaming');
+        await ensurePanelLoaded(selectedId, 'streaming', aborter.signal);
         if (!isConfiguredEntry(selected)) streamLoadedModels.add(selectedId);
       } else if (streamLoadedModels.has(selectedId)) {
-        await ensurePanelLoaded(selectedId, selected.mode);
+        await ensurePanelLoaded(selectedId, selected.mode, aborter.signal);
         streamLoadedModels.delete(selectedId);
-      } else await ensureLoaded();
+      } else await ensureLoaded(aborter.signal);
+      aborter.signal.throwIfAborted();
       const resident = loadedModels.find((model) => model.id === selected.id);
       const submittedSettings = {
         schema_version: 1,
@@ -2450,7 +2475,6 @@
           if (!response.ok) throw new Error('This voice cannot be streamed through the task API. Select a built-in voice or supply reference audio.');
           streamingVoiceRef = await uploadWav(await response.blob(), aborter.signal);
         }
-        if (!text.trim()) throw new StatusWarning('Enter text to generate.');
         const effectiveChunkBudget = Math.max(40, chunkBudget);
         if (selected.family === 'voxcpm2') options.text_chunk_size = effectiveChunkBudget;
         // Keep model-owned voice conditioning across chunks inside one request.
@@ -2522,7 +2546,6 @@
           timings
         }, null, 2);
       } else if (selected.task === 'asr') {
-        if (!audio) throw new StatusWarning('Choose an audio file.');
         if (selected.family in asrTokenDefaults) options.max_tokens = asrMaxTokens;
         else if (selected.family === 'ming3_audio') options.max_tokens = maxTokens;
         const body = {
@@ -2545,7 +2568,6 @@
         nextText = String(result.text || '');
         nextJson = JSON.stringify(result, null, 2);
       } else {
-        if (needsSource && !audio) throw new StatusWarning('Choose a source audio file.');
         const request: Record<string, unknown> = { options };
         if (['gen', 's2s', 'align'].includes(selected.task) && text.trim() && !usesYue2Request && !usesFixedChatPrompt && !['apollo', 'universr', 'reuse', 'realtime_reuse', 'voice_isolator', 'sidon', 'mossformer2'].includes(selected.family)) request.text = text;
         if (['gen', 's2s', 'align'].includes(selected.task) && language.trim() && !usesYue2Request && !['apollo', 'universr', 'reuse', 'realtime_reuse', 'voice_isolator', 'sidon'].includes(selected.family)) request.language = language;
@@ -2674,7 +2696,7 @@
     } catch (error) {
       playback.stop();
       if ((error as Error)?.name === 'AbortError') {
-        status = 'Cancelled.';
+        status = aborter.signal.reason?.message || 'Cancelled.';
         warningStatus = '';
         errorStatus = '';
       } else {
@@ -2702,7 +2724,12 @@
   function cancel() {
     ++playbackGeneration;
     playback.stop();
-    aborter?.abort();
+    if (downloadingPackageId) {
+      aborter?.abort(new DOMException(tr('run.cancelledDownloadContinues'), 'AbortError'));
+      if (installPoll === null) installPoll = window.setInterval(refreshInstallJobs, 1500);
+    } else {
+      aborter?.abort(new DOMException('Cancelled.', 'AbortError'));
+    }
   }
 
   function handleShortcut(event: KeyboardEvent) {
@@ -2711,7 +2738,7 @@
       folderBrowserOpen = false;
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !running) {
+    if ((tab === 'studio' || tab === 'arena') && (event.ctrlKey || event.metaKey) && event.key === 'Enter' && !running) {
       event.preventDefault();
       if (tab === 'arena') arenaComponent?.runArena();
       else run();
@@ -2723,6 +2750,50 @@
     if (tab === 'library' && !library?.canClose()) return;
     if (tab === 'apps' && !appsPage?.canClose()) return;
     tab = next;
+  }
+
+  async function ensureStudioPackage(signal: AbortSignal) {
+    if (!canDownloadSelection) return;
+    if (selectedLoadChoice && !packageSizes[selectedLoadChoice.id]) await refreshPackageSizes();
+    const choice = selectedPackageChoice(selected);
+    if (!choice) return;
+    if (packageSizes[choice.id]?.installed && installed !== false) return;
+    if (!packageSizes[choice.id] && installed !== false) return;
+    signal.throwIfAborted();
+
+    if (selectedPackageIds[selectedId] !== choice.id) savePackageChoice(selectedId, choice.id);
+    downloadingPackageId = choice.id;
+    status = tr('run.downloadingModel', { model: selected.display_name });
+    const active = (job: ModelInstallJob) => ['queued', 'running', 'cancelling'].includes(job.state);
+    try {
+      let job = await modelInstallStatus(choice.id, signal);
+      if (!active(job)) {
+        const previous = job;
+        try {
+          job = await installModelPackage({ id: choice.id }, signal);
+        } catch (error) {
+          signal.throwIfAborted();
+          // Another Studio or Models tab may have started the same package.
+          job = await modelInstallStatus(choice.id, signal);
+          if (!active(job) && (job.state !== 'complete' ||
+            (previous.state === 'complete' && job.finished_at_ms === previous.finished_at_ms))) throw error;
+        }
+      }
+      while (active(job)) {
+        installJobs = { ...installJobs, [choice.id]: job };
+        await new Promise(resolve => window.setTimeout(resolve, 750));
+        job = await modelInstallStatus(choice.id, signal);
+      }
+      installJobs = { ...installJobs, [choice.id]: job };
+      if (job.state !== 'complete') {
+        throw new Error(job.message || tr('run.downloadFailed'));
+      }
+      await refreshPackageSizes();
+      installed = true;
+      status = `Loading ${selected.display_name}…`;
+    } finally {
+      downloadingPackageId = '';
+    }
   }
 
   async function refreshInstallJobs() {
@@ -3095,17 +3166,17 @@
     </div>
   </div>
   <nav aria-label={tr('nav.primary')}>
-    <button class:active={tab === 'studio'} on:click={openStudioPage}>{tr('nav.studio')}</button>
+    <button class:active={tab === 'studio'} disabled={running || loadingModel} on:click={openStudioPage}>{tr('nav.studio')}</button>
     <button class:active={tab === 'apps'} disabled={running || loadingModel || restoringHistory || Boolean(recorder) || liveRecording}
       on:click={() => openPage('apps')}>{tr('nav.apps')}</button>
-    <button class:active={tab === 'arena'} on:click={() => openPage('arena')}>{tr('nav.arena')}</button>
+    <button class:active={tab === 'arena'} disabled={running || loadingModel} on:click={() => openPage('arena')}>{tr('nav.arena')}</button>
     <button class:active={tab === 'library'} disabled={running || restoringHistory || Boolean(recorder) || liveRecording}
       on:click={() => openPage('library')}>{tr('nav.library')}</button>
     {#if server?.ui_management !== false}
-      <button class:active={tab === 'models'} on:click={openModelsPage}>{tr('nav.models')}</button>
+      <button class:active={tab === 'models'} disabled={running || loadingModel} on:click={openModelsPage}>{tr('nav.models')}</button>
     {/if}
-    <button class:active={tab === 'logs'} on:click={() => openPage('logs')}>{tr('nav.runtime')}</button>
-    <button class:active={tab === 'configuration'} disabled={restoringHistory}
+    <button class:active={tab === 'logs'} disabled={running || loadingModel} on:click={() => openPage('logs')}>{tr('nav.runtime')}</button>
+    <button class:active={tab === 'configuration'} disabled={running || loadingModel || restoringHistory}
       on:click={() => openPage('configuration')}>{tr('nav.configuration')}</button>
   </nav>
   <label class="language-picker">
@@ -3137,7 +3208,7 @@
     <nav class="workflow-tabs" aria-label={tr('nav.workflows')}>
       {#each workflowTabs as workflow}
         <button class:active={activeWorkflow === workflow.id}
-          disabled={restoringHistory}
+          disabled={running || loadingModel || restoringHistory}
           on:click={() => chooseWorkflow(workflow.id)}>
           {workflowLabel(workflow.id, workflow.label, tr)}
           <small>{activeCatalog.filter((entry) => workflowForEntry(entry) === workflow.id).length}</small>
@@ -3151,14 +3222,14 @@
         <h1>{selectedId ? localizedTaskLabel(selected?.task, tr, selected) : tr('studio.title')}</h1>
         <p>{tr(`studio.subtitle.${activeWorkflow === 'conversion' ? 'vc' : activeWorkflow === 'separation' ? 'sep' : activeWorkflow}`)}</p>
       </div>
-      <span class="studio-model-status" class:ready={isLoaded}>{selectedId ? (isLoaded ? tr('studio.resident') : installed === false ? tr('studio.notInstalled') : tr('studio.available')) : tr('studio.chooseInstalled')}</span>
+      <span class="studio-model-status" class:ready={isLoaded}>{selectedId ? (isLoaded ? tr('studio.resident') : downloadOnRun || installed === false ? tr('studio.notInstalled') : tr('studio.available')) : tr('studio.chooseModel')}</span>
     </section>
 
     <div class="studio-grid">
       <aside class="model-rail studio-model-toolbar" aria-label={tr('studio.model')}>
         <div class="studio-model-picker">
         <label for="model">{tr('studio.model')}</label>
-        <select id="model" bind:value={selectedId} disabled={modelInventoryLoading || restoringHistory}
+        <select id="model" value={selectedId} disabled={!server || running || loadingModel || restoringHistory}
           on:change={(event) => chooseModel(event.currentTarget.value)}>
           <option value="">{tr('studio.noModel')}</option>
           {#each activeWorkflowSpec.tasks as task}
@@ -3166,7 +3237,7 @@
             {#if entries.length}
               <optgroup label={localizedTaskLabel(task, tr)}>
                 {#each entries as entry}
-                  <option value={entry.id} disabled={!selectableModelIds.has(entry.id)}>
+                  <option value={entry.id} disabled={!studioEntrySelectable(entry, selectableModelIds, server?.ui_management)}>
                     {entry.display_name}{selectableModelIds.has(entry.id) ? '' : ` — ${tr('studio.notDownloaded')}`}
                   </option>
                 {/each}
@@ -3176,8 +3247,10 @@
         </select>
 
         <div class="path-state">
-          <span class:good={installed === true} class:bad={installed === false}>
-            {!selectedId ? tr('studio.noModel') : installed === true ? tr('studio.pathFound') : installed === false ? tr('studio.pathMissing') : tr('studio.pathUnknown')}
+          <span class:good={installed === true && !downloadOnRun} class:bad={installed === false && !downloadOnRun}>
+            {!selectedId ? tr('studio.noModel') : downloadOnRun ? tr('studio.downloadOnRun') +
+              (selectedPackageSize?.size_bytes ? ` · ${formatBytes(selectedPackageSize.size_bytes)}` : '') :
+              installed === true ? tr('studio.pathFound') : installed === false ? tr('studio.pathMissing') : tr('studio.pathUnknown')}
           </span>
           <span>{selectedId ? tr('studio.estimatedVram', { value: selected?.min_vram_gb || '?' }) : tr('studio.vram')}</span>
         </div>
@@ -3196,11 +3269,11 @@
               {@const choice = slot.choice}
               {@const available = Boolean(choice && packageIsAvailable(selected, choice, loadedModels, packageSizes))}
               {@const resident = Boolean(choice && packageIsResident(selected, choice, loadedModels))}
-              <button class:resident class:selected-package={Boolean(choice && available &&
+              <button class:resident class:selected-package={Boolean(choice &&
                   packageIsSelected(selected, choice))}
-                disabled={loadingModel || !available}
-                title={choice?.load_target_error || (!resident && !choice?.load_target ? 'Package load target is not ready' : tr(resident ? 'studio.unloadPackage' : available ? 'studio.loadPackage' :
-                  'studio.packageNotDownloaded', { package: choice?.label || slot.label }))}
+                disabled={running || loadingModel || !choice || (!available && (!server?.ui_management || choice.load_target_error !== undefined))}
+                title={choice?.load_target_error || tr(resident ? 'studio.unloadPackage' : available ? 'studio.loadPackage' :
+                  'studio.selectDownloadPackage', { package: choice?.label || slot.label })}
                 on:click={() => choice && toggleStudioPackage(choice)}>
                 {choice?.label || slot.label}
               </button>
@@ -3208,7 +3281,7 @@
           </div>
         {:else}
           <button class="single-model-toggle" class:resident={isLoaded}
-            disabled={!selectedId || loadingModel || modelPanelUploading || installed === false ||
+            disabled={!selectedId || running || loadingModel || modelPanelUploading || installed === false ||
               (!isLoaded && !packageLoadReady) ||
               (isConfiguredEntry(selected) && !isLoaded)}
             title={selectedLoadChoice?.load_target_error || (!packageLoadReady ? 'Package load target is not ready' :
@@ -3613,19 +3686,29 @@
             {/if}
           </div>
         {/if}
+        {#if downloadJob}
+          <div class="studio-download">
+            <progress aria-label={tr('run.downloadProgress')}
+              max="100" value={downloadJob.total_bytes > 0 ? installPercent(downloadJob) : undefined}></progress>
+            <small>{installProgressLabel(downloadJob)}</small>
+          </div>
+        {/if}
         <div class="runbar">
-          <button class="run" disabled={!selectedId || running || loadingModel || rewritingCaption || restoringHistory || modelPanelUploading ||
-            (!isLoaded && (installed === false || !packageLoadReady))} on:click={run}
-            title={!selectedId ? tr('run.chooseModel') : !isLoaded && installed === false ? tr('run.installModel') : ''}>
-            <Play size={15} /><span>{running ? tr('run.working') : tr('run.run')}</span>
-            <kbd>Ctrl ↵</kbd>
+          <button class="run" class:download-on-run={downloadOnRun} disabled={!selectedId || running || loadingModel || rewritingCaption || restoringHistory || modelPanelUploading ||
+            (!isLoaded && !canDownloadSelection && (installed === false || !packageLoadReady))} on:click={run}
+            title={!selectedId ? tr('run.chooseModel') : downloadOnRun && selectedPackageSize?.size_bytes
+              ? formatBytes(selectedPackageSize.size_bytes)
+              : !isLoaded && installed === false && !canDownloadSelection
+                ? (selectedLoadChoice?.load_target_error || tr('run.installModel')) : ''}>
+            <Play size={15} /><span>{running ? tr('run.working') : tr(downloadOnRun ? 'run.downloadAndRun' : 'run.run')}</span>
+            {#if !downloadOnRun}<kbd>Ctrl ↵</kbd>{/if}
           </button>
           <button disabled={!running} on:click={cancel}><Square size={14} />{tr('run.cancel')}</button>
           <div class="status" class:busy={running}
             class:warning={!running && status === warningStatus}
             class:error={!running && status === errorStatus}>
             {#if running}<strong style="font-variant-numeric: tabular-nums" aria-label={tr('run.elapsed')}>{generationElapsedSeconds.toFixed(1)} s · </strong>{/if}
-            {localizedStatus(status, tr)}
+            <span role="status">{localizedStatus(status, tr)}</span>
           </div>
         </div>
         {:else}
@@ -3633,7 +3716,7 @@
             <div><span>{tr('request.label')}</span><h2>{tr('studio.noModel')}</h2></div>
           </div>
           <div class="empty-output">
-            <p>{tr('studio.chooseInstalled')}</p>
+            <p>{tr('studio.chooseModel')}</p>
           </div>
         {/if}
       </section>

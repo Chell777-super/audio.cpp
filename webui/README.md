@@ -88,6 +88,12 @@ Inference and normal embedded UI operation do not require Python. When native
 model management is enabled, browser downloads use the same C++ package manager
 as `audiocpp_model_manager`.
 
+In Studio, choose a model and a package, then click **Download and run**. Studio
+downloads the selected package, shows progress, and runs the request when the
+package is ready. Later runs reuse the files in the server's models folder.
+Cancelling the request leaves the download running in the background. Use the
+Models page to stop the download itself.
+
 The Python managers remain available for CLI workflows and legacy conversion
 packages:
 
