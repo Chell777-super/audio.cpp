@@ -25,6 +25,7 @@
     "appId": "org.audiocpp.transcriber",
     "productName": "AudioCPP Transcriber",
     "artifactName": "AudioCPP-Transcriber-${version}-${os}-${arch}.${ext}",
+    "afterPack": "scripts/normalize-package.cjs",
     "directories": { "output": "dist" },
     "files": ["src/**", "public/**", "package.json"],
     "extraResources": [{ "from": "build/runtime", "to": "runtime" }],
