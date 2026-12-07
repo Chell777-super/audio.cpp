@@ -28,11 +28,12 @@
     "afterPack": "scripts/normalize-package.cjs",
     "directories": { "output": "dist" },
     "files": ["src/**", "public/**", "package.json"],
+    "asarUnpack": ["public/lecture.mp4"],
     "extraResources": [{ "from": "build/runtime", "to": "runtime" }],
     "mac": { "category": "public.app-category.productivity", "identity": "-", "hardenedRuntime": false, "target": ["dmg", "zip"], "icon": "public/icon.png" },
     "win": { "target": "nsis", "signAndEditExecutable": false, "icon": "public/icon.png" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
     "linux": { "category": "AudioVideo", "target": "deb", "icon": "public/icon.png", "maintainer": "audio.cpp contributors <transcriber@localhost>" },
-    "deb": { "depends": ["libgtk-3-0 | libgtk-3-0t64", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0 | libatspi2.0-0t64", "libdrm2", "libgbm1", "libasound2 | libasound2t64", "libgomp1", "ffmpeg"] }
+    "deb": { "compression": "gz", "depends": ["libgtk-3-0 | libgtk-3-0t64", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0 | libatspi2.0-0t64", "libdrm2", "libgbm1", "libasound2 | libasound2t64", "libgomp1", "ffmpeg"] }
   }
 }

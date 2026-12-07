@@ -27,6 +27,7 @@ else {
     audioCli: process.env.AUDIOCPP_CLI || binary('audio', 'audiocpp_cli'),
     whisperCli: process.env.WHISPER_CLI || binary('whisper', 'whisper-cli'),
     ffmpeg: process.env.FFMPEG_PATH || binary('media', 'ffmpeg'),
+    demoMedia: app.isPackaged ? join(process.resourcesPath, 'app.asar.unpacked', 'public', 'lecture.mp4') : undefined,
     backend: mac ? 'metal' : 'cpu'
   });
 

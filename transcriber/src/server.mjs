@@ -73,7 +73,7 @@ export async function startTranscriber({
   modelDir = join(dataDir, 'models'), audioCli = process.env.AUDIOCPP_CLI || 'audiocpp_cli',
   whisperCli = process.env.WHISPER_CLI || 'whisper-cli', backend = process.env.AUDIOCPP_BACKEND || 'cpu',
   ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg', threads = Math.max(1, Math.min(8, availableParallelism() - 1)),
-  installerDir, runRecognition = transcribe
+  installerDir, demoMedia = join(publicDir, 'lecture.mp4'), runRecognition = transcribe
 } = {}) {
   const records = new Map();
   const projectsDir = join(dataDir, 'projects');
@@ -108,7 +108,7 @@ export async function startTranscriber({
     const demo = JSON.parse(await readFile(join(publicDir, 'demo.json'), 'utf8'));
     const created = new Date();
     await mkdir(folder('demo'), { recursive: true });
-    const metadata = await prepareMedia(ffmpeg, join(publicDir, 'lecture.mp4'), join(folder('demo'), 'audio.wav'));
+    const metadata = await prepareMedia(ffmpeg, demoMedia, join(folder('demo'), 'audio.wav'));
     await save({ ...demo, ...metadata, id: 'demo', demo: true, source: 'lecture.mp4',
       created, updated: created, settings: defaults, trashed: false });
   }
@@ -203,7 +203,7 @@ export async function startTranscriber({
         if (!project) throw new RequestError(404, 'Проект не найден.');
         if ((action === 'audio' || action === 'media') && ['GET', 'HEAD'].includes(method)) {
           const path = action === 'audio' ? join(folder(id), 'audio.wav')
-            : join(project.demo ? publicDir : folder(id), project.source);
+            : project.demo ? demoMedia : join(folder(id), project.source);
           return await file(req, res, path);
         }
         if (action === 'job') {
