@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, nativeTheme } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeTheme } from 'electron';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { startTranscriber } from './server.mjs';
@@ -8,13 +8,7 @@ let service;
 const mac = process.platform === 'darwin';
 const exe = process.platform === 'win32' ? '.exe' : '';
 
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
-  app.on('second-instance', () => {
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
-  });
-  await app.whenReady();
+async function initialize() {
   nativeTheme.themeSource = 'light';
 
   const runtime = app.isPackaged ? join(process.resourcesPath, 'runtime') : join(app.getAppPath(), 'build', 'runtime');
@@ -53,4 +47,16 @@ else {
   app.on('activate', () => { if (!window) open(); });
   app.on('window-all-closed', () => { if (!mac) app.quit(); });
   app.on('before-quit', () => { service.abort(); service.server.close(); });
+}
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+  });
+  app.whenReady().then(initialize).catch(error => {
+    dialog.showErrorBox('Не удалось запустить транскрибатор', error.message);
+    app.quit();
+  });
 }
