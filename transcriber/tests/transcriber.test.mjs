@@ -39,6 +39,8 @@ test('import, explicit recognition, persistence, and export through the applicat
       assert.equal(engine.modelDir, join(dataDir, 'models'));
       return [{ start: 0.3, end: 2, text: 'Текст распознавания.' }];
     } });
+    const models = await (await fetch(app.url + 'api/models')).json();
+    assert.equal(models.whisper.cached, false);
     const data = await readFile(new URL('../public/lecture.mp4', import.meta.url));
     const upload = await fetch(app.url + 'api/projects', {
       method: 'POST', headers: { 'X-File-Name': encodeURIComponent('Лекция тест.mp4') }, body: data

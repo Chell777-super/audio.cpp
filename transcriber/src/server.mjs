@@ -164,19 +164,20 @@ export async function startTranscriber({
     jobs.set(project.id, job);
     (async () => {
       let work;
+      let outcome = 'complete';
       try {
         work = await mkdtemp(join(folder(project.id), 'job-'));
         const segments = await runRecognition({ ...project, audio: join(folder(project.id), 'audio.wav') },
           options, engine, work, controller.signal, report);
         controller.signal.throwIfAborted();
         await save({ ...records.get(project.id), settings: options, recognition: options, segments, updated: new Date() });
-        job.status = 'complete';
       } catch (error) {
-        job.status = controller.signal.aborted ? 'cancelled' : 'error';
-        if (job.status === 'error') job.error = error.message || 'Распознавание завершилось ошибкой.';
+        outcome = controller.signal.aborted ? 'cancelled' : 'error';
+        if (outcome === 'error') job.error = error.message || 'Распознавание завершилось ошибкой.';
       } finally {
         if (work) await rm(work, { recursive: true, force: true }).catch(console.error);
         active = undefined;
+        job.status = outcome;
       }
     })();
     return job;

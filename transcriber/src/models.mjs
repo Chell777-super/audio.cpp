@@ -26,7 +26,7 @@ export const weights = {
 
 async function cached(path, bytes) {
   const info = await stat(path).catch(() => undefined);
-  return info?.isFile() && info.size === bytes;
+  return Boolean(info?.isFile() && info.size === bytes);
 }
 
 export async function weightStatus(root) {
