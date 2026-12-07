@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Транскрибатор · audio.cpp</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <div class="window">
+    <aside class="sidebar" id="sidebar" aria-label="Проекты">
+      <div class="sidebar-top">
+        <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+        <button class="icon sidebar-trigger" id="close-sidebar" aria-label="Свернуть проекты" data-icon="panel"></button>
+      </div>
+      <button class="import" id="import" data-icon="plus">Импорт</button>
+      <input type="file" id="file-input" accept="audio/*,video/*,.mkv,.m4a,.flac,.opus,.aiff,.wma" multiple hidden>
+      <div class="project-group">
+        <h2 id="project-label">Проекты</h2>
+        <nav id="projects" aria-labelledby="project-label"></nav>
+      </div>
+      <button class="trash" id="trash" data-icon="trash">Корзина</button>
+    </aside>
+
+    <header class="toolbar">
+      <div class="document">
+        <button class="icon reveal-sidebar" id="open-sidebar" aria-label="Показать проекты" data-icon="panel"></button>
+        <span class="document-icon" data-icon="film"></span>
+        <div class="document-info">
+          <h1 id="file-name">Транскрибатор</h1>
+          <div class="status" id="status" role="status"><i></i><span>Загрузка…</span></div>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <div class="segmented view-switch" aria-label="Вид расшифровки">
+          <button id="list-view" title="Таблица" aria-label="Таблица" aria-pressed="true" data-icon="list"></button>
+          <button id="card-view" title="Карточки" aria-label="Карточки" aria-pressed="false" data-icon="grid"></button>
+        </div>
+        <label class="search" data-icon="search">
+          <input type="search" id="search" placeholder="Поиск по тексту" aria-label="Поиск по тексту" autocomplete="off">
+        </label>
+        <div class="menu-anchor">
+          <button class="icon more" id="more" aria-label="Действия проекта" data-icon="more" aria-expanded="false"></button>
+          <div class="dropdown" id="project-menu" hidden></div>
+        </div>
+        <div class="menu-anchor">
+          <button class="primary export" id="export" data-icon="export" aria-expanded="false">Экспорт</button>
+          <div class="dropdown export-menu" id="export-menu" hidden>
+            <a data-format="txt"><strong>TXT</strong><span>Текст</span></a>
+            <a data-format="srt"><strong>SRT</strong><span>Субтитры</span></a>
+            <a data-format="vtt"><strong>VTT</strong><span>Веб-субтитры</span></a>
+            <a data-format="csv"><strong>CSV</strong><span>Таблица с таймкодами</span></a>
+            <a data-format="json"><strong>JSON</strong><span>Сегменты и метаданные</span></a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="transcript" aria-label="Расшифровка">
+        <div class="transcript-scroll" id="transcript">
+          <table id="table">
+            <thead><tr><th scope="col">№</th><th scope="col">Начало</th><th scope="col">Конец</th><th scope="col">Текст</th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+          <div class="cards" id="cards" hidden></div>
+          <div class="empty" id="empty" hidden>
+            <span data-icon="audio"></span>
+            <strong id="empty-title"></strong>
+            <small id="empty-detail"></small>
+            <button id="empty-action" class="primary" data-icon="play" hidden>Распознать</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector" aria-label="Сведения о записи">
+        <div class="player" id="player">
+          <video id="media" playsinline preload="metadata"></video>
+          <div id="audio-cover" class="audio-cover" hidden><span data-icon="audio"></span><strong></strong><small>Аудиозапись</small></div>
+          <div class="player-controls">
+            <input id="seek" type="range" min="0" max="1" value="0" step="0.001" aria-label="Позиция в записи">
+            <div class="transport">
+              <button id="play-video" aria-label="Воспроизвести" data-icon="play"></button>
+              <span id="player-clock">00:00,000 / 00:00,000</span>
+              <button id="mute" class="mute" aria-label="Выключить звук" data-icon="volume"></button>
+              <button id="fullscreen" aria-label="Полноэкранный режим" data-icon="full"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="segmented inspector-tabs" aria-label="Панель проекта">
+          <button id="info-tab" aria-pressed="true">Сведения</button>
+          <button id="settings-tab" aria-pressed="false">Параметры</button>
+        </div>
+        <dl id="details" class="details"></dl>
+        <div id="settings" class="settings" hidden>
+          <label for="model">Модель распознавания</label>
+          <select id="model">
+            <option value="gigaam">GigaAM v4 RNN-T · F16</option>
+            <option value="whisper">Whisper Large-v3 · F16</option>
+          </select>
+          <small id="model-info"></small>
+          <label for="language">Язык</label>
+          <select id="language"></select>
+          <label for="vad">Детектор речи (VAD)</label>
+          <select id="vad">
+            <option value="firered">FireRedVAD · F32</option>
+            <option value="off">Весь файл</option>
+          </select>
+          <small id="vad-info"></small>
+          <button class="primary start" id="start" data-icon="play">Распознать</button>
+          <button class="secondary restore" id="restore" data-icon="restore" hidden>Восстановить проект</button>
+        </div>
+      </aside>
+
+      <section class="timeline" aria-label="Звуковая дорожка">
+        <div class="ruler" id="ruler" aria-hidden="true"></div>
+        <button class="icon play-track" id="play-track" aria-label="Воспроизвести дорожку" data-icon="play"></button>
+        <div class="track" id="track">
+          <canvas id="wave" aria-hidden="true"></canvas>
+          <div class="selection" id="selection" hidden><i></i><i></i></div>
+          <div class="playhead" id="playhead"></div>
+          <input id="timeline-seek" type="range" min="0" max="1" value="0" step="0.001" aria-label="Позиция на звуковой дорожке">
+        </div>
+      </section>
+      <div id="drop" class="drop" hidden><span data-icon="plus"></span>Перетащите аудио или видео</div>
+    </main>
+  </div>
+  <div class="job" id="job" role="status" hidden>
+    <div><strong id="job-title"></strong><small id="job-message"></small><progress id="job-progress" max="100"></progress></div>
+    <button class="secondary" id="cancel" data-icon="stop">Отменить</button>
+  </div>
+  <div class="toast" id="toast" role="alert" hidden><span></span><button aria-label="Закрыть уведомление" data-icon="close"></button></div>
+  <dialog id="edit-dialog">
+    <form method="dialog" id="edit-form">
+      <h2>Правка сегмента</h2>
+      <p id="edit-time"></p>
+      <textarea id="edit-text" aria-label="Текст сегмента" rows="5" maxlength="1800" required></textarea>
+      <div><button value="cancel" class="secondary" formnovalidate>Отмена</button><button value="save" class="primary">Сохранить</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

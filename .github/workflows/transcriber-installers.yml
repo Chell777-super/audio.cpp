@@ -1,0 +1,58 @@
+name: Transcriber installers
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - codex/transcriber-desktop
+    paths:
+      - 'transcriber/**'
+      - '.github/workflows/transcriber-installers.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: --linux deb --x64
+            artifact: linux-amd64
+          - runner: windows-2022
+            target: --win nsis --x64
+            artifact: windows-x64
+          - runner: macos-15
+            target: --mac dmg zip --arm64
+            artifact: macos-arm64
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: transcriber
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: transcriber/package-lock.json
+      - run: npm ci
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          npm test
+      - run: npm run runtime
+      - run: npm run package -- ${{ matrix.target }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AudioCPP-Transcriber-${{ matrix.artifact }}
+          if-no-files-found: error
+          path: |
+            transcriber/dist/*.deb
+            transcriber/dist/*.exe
+            transcriber/dist/*.dmg
+            transcriber/dist/*.zip

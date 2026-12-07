@@ -1,0 +1,37 @@
+{
+  "name": "audiocpp-transcriber",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local audio and video transcription with audio.cpp and Whisper",
+  "homepage": "https://github.com/Chell777-super/audio.cpp",
+  "repository": { "type": "git", "url": "https://github.com/Chell777-super/audio.cpp.git", "directory": "transcriber" },
+  "license": "Apache-2.0",
+  "author": { "name": "audio.cpp contributors", "email": "transcriber@localhost" },
+  "type": "module",
+  "main": "src/desktop.mjs",
+  "scripts": {
+    "start": "node src/server.mjs",
+    "desktop": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "runtime": "node scripts/runtime.mjs",
+    "package": "electron-builder"
+  },
+  "devDependencies": {
+    "@ffmpeg-installer/ffmpeg": "1.1.0",
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "org.audiocpp.transcriber",
+    "productName": "AudioCPP Transcriber",
+    "artifactName": "AudioCPP-Transcriber-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["src/**", "public/**", "package.json"],
+    "extraResources": [{ "from": "build/runtime", "to": "runtime" }],
+    "mac": { "category": "public.app-category.productivity", "identity": "-", "hardenedRuntime": false, "target": ["dmg", "zip"], "icon": "public/icon.png" },
+    "win": { "target": "nsis", "signAndEditExecutable": false, "icon": "public/icon.png" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true },
+    "linux": { "category": "AudioVideo", "target": "deb", "icon": "public/icon.png", "maintainer": "audio.cpp contributors <transcriber@localhost>" },
+    "deb": { "depends": ["libgtk-3-0 | libgtk-3-0t64", "libnotify4", "libnss3", "libxss1", "libxtst6", "xdg-utils", "libatspi2.0-0 | libatspi2.0-0t64", "libdrm2", "libgbm1", "libasound2 | libasound2t64", "libgomp1", "ffmpeg"] }
+  }
+}
